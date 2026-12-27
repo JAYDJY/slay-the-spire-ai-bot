@@ -1,0 +1,21 @@
+# Third-party repos, game binaries, JRE, and isolated worker sandboxes
+BaseMod/
+ModTheSpire/
+_ModTheSpire/
+downloads/
+jdk8/
+lib/
+mods/
+slay-the-spire-mcp/
+workers/
+
+# Runtime logs, caches, and intermediate policy backups
+sts_bot/logs/
+sts_bot/__pycache__/
+sts_bot/policy_best.py
+sts_bot/policy_v*.py
+*.pyc
+*.log
+*.jar
+*.class
+.DS_Store

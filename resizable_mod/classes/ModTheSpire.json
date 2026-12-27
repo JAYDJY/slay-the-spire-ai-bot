@@ -1,0 +1,9 @@
+{
+  "modid": "resizablewindow",
+  "name": "ResizableWindow",
+  "author_list": ["local"],
+  "description": "Makes Slay the Spire window resizable and allows custom small resolution via -Dsts.width / -Dsts.height / -Dsts.fps",
+  "version": "1.0.0",
+  "sts_version": "01-21-2020",
+  "mts_version": "3.15.0"
+}
