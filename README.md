@@ -1,96 +1,101 @@
-# Slay the Spire Zero-Token AI Bot (Ironclad `v27`)
+# 杀戮尖塔 0-Token AI 脚本（铁甲战士 `v27`）
 
-A **zero-LLM-token, pure-Python exact-physics heuristic bot** for *Slay the Spire* (Ironclad) via `CommunicationMod`, paired with a **6-way parallel macOS (Apple Silicon) benchmark harness** and a custom **Java speed/QoL mod (`0.5x–8x` clickable speed button + Unlock Everything + high-speed crash fix)**.
+<p align="center">
+  <b>简体中文</b> | <a href="README_EN.md">English</a>
+</p>
 
-> **No GPU training. No per-turn LLM API cost.** Iteratively engineered across **330 real runs (23 official Victories)** using forensic `.run` log audits, pro A20 guide research, and strict rollback discipline.
+一个基于 `CommunicationMod` 的**纯 Python、0 大模型 Token 消耗、精确物理战斗引擎**的《杀戮尖塔》铁甲战士自动化 AI，配套 **macOS（Apple Silicon）6 路并行多开评测框架** 与自研 **Java 调速与体验 Mod（`0.5x–8x` 顶栏可点倍速按钮 + 全解锁 + 高倍速防崩溃补丁）**。
+
+> **无需 GPU 训练，单局 0 LLM Token 成本。** 通过 330 盘真实实战（累计 **23 次官方通关**）、官方 `.run` 存档逐回合复盘、高难大神攻略调研与严格回滚纪律一步步迭代而成。
 
 ---
 
-## 🏆 Benchmark Results (`v27` Champion — 24-Run Verified)
+## 🏆 基准测试成绩（`v27` 冠军版 · 24 盘复验）
 
-| Metric | `v1` Baseline | `Bottled AI` (Ref.) | **`v27` Champion (24 runs)** | `v27` Peak Batch (12 runs) |
+| 指标 | `v1` 初始基线 | `Bottled AI`（开源规则标杆） | **`v27` 冠军版（24 盘综合）** | `v27` 峰值批次（12 盘） |
 |---|---:|---:|---:|---:|
-| **Average Floor** | F6.0 | F32.7 | **F40.67** | **F42.33** |
-| **Act 1 Boss Cleared (F17+)** | 0% | — | **100.0% (24/24)** | **100.0% (12/12)** |
-| **Act 2 Boss Reached (F33+)** | 0% | — | **87.5% (21/24)** | **83.3% (10/12)** |
-| **Act 3 Reached (F34+)** | 0% | — | **54.2% (13/24)** | **58.3% (7/12)** |
-| **Act 3 Final Boss Reached (F50+)** | 0% | — | **41.7% (10/24)** | **58.3% (7/12)** |
-| **Official Victory (F51)** | 0% | 20.0% | **25.0% (6/24)** | **41.7% (5/12)** |
+| **平均到达层数** | F6.0 | F32.7 | **F40.67** | **F42.33** |
+| **Act 1 Boss 过关率（F17+）** | 0% | — | **100.0% (24/24)** | **100.0% (12/12)** |
+| **到达 Act 2 Boss（F33+）** | 0% | — | **87.5% (21/24)** | **83.3% (10/12)** |
+| **进入 Act 3（F34+）** | 0% | — | **54.2% (13/24)** | **58.3% (7/12)** |
+| **到达 F50 最终 Boss** | 0% | — | **41.7% (10/24)** | **58.3% (7/12)** |
+| **官方通关率（F51）** | 0% | 20.0% | **25.0% (6/24)** | **41.7% (5/12)** |
 
-All 3 Act 3 Final Bosses (**Awakened One**, **Time Eater**, **Donu and Deca**) have been defeated repeatedly. Full 330-run benchmark history is included in [`sts_bot/best_result.csv`](sts_bot/best_result.csv).
-
----
-
-## ✨ Key Features
-
-### 1. Exact-Physics Turn-Level DFS Combat Solver (`sts_bot/policy.py`)
-- **In-Turn State Propagation**: Simulates live `Strength` updates (`Inflame`, `Spot Weakness`, `Limit Break`, `Flex`), `Vulnerable` (including `Paper Frog` 1.75×), exact `Weak` (×0.75) and `Disarm` incoming-damage reductions, `Artifact` stripping, and hand-exhaustion termination (`Fiend Fire`, `Second Wind`).
-- **Relic & Passive Physics**: Models `Pen Nib` (saves 2× hit for heavy nukes), `Orichalcum` (never wastes 1 energy on a 5-block `Defend`), `Feel No Pain` exhaust block, `Flame Barrier` multi-hit counter-damage, and `Barricade` / `Calipers` block banking.
-- **Full 65-Monster Act 1–3 Encyclopedia**: Bespoke counters for all 9 Bosses, all 9 Elites, and tricky hallways (`Slime Boss` / `Champ` / `Time Eater` 50% threshold control, `Time Eater` 12-card counter discipline, `Automaton` Stasis Orb focus + Turn 6 Hyper Beam defense-potion saving, `Guardian` Mode Shift & Sharp Hide, `Centurion` before `Mystic`, `SlaverRed` P0, `Spiker` Thorns, `Exploder` P0, `Snake Plant` Malleable, `Writhing Mass` Reactive, `Lagavulin` sleep, `Giant Head` Slow ordering).
-- **Dynamic Full-Map DP Lookahead & Archetype Commitment**: Re-plans the full Act DAG every floor based on Act, HP, and Gold; locks into bot-optimal **Strength** or **Block** archetypes (empirically selected over pure Exhaust via 60-run audit); includes Act-aware shop strategy and minigame/event solvers (`Match and Keep!` memory solver, `Mind Bloom`, `Masked Bandits`, `The Nest`, `Back to Basics`, low-HP suicide guard).
-
-### 2. Battle-Tested Automation Infrastructure
-- **`sts_bot/bot.py`**: Async WebSocket server for `CommunicationMod` with **15s Watchdog recovery** (handles `WAITING_ON_USER` even when `ready_for_command: false`) and a **global 6-repeat anti-loop breaker**.
-- **`sts_bot/run_parallel.py`**: Launches `N` (e.g. 6) isolated game workers via symlinks and `-Duser.home`, staggered startup to avoid Rosetta OpenGL races, capped FPS (`45 FPS`), and **automatic clean window teardown** (`SIGKILL` to avoid macOS Rosetta audio `SIGABRT` popups).
-- **`resizable_mod/src/resizablewindow/ResizableWindowPatch.java`**: Custom `ModTheSpire` patch providing:
-  - Clickable top-panel speed toggle (**`0.5x` – `8x`**) with clamped `getDeltaTime()` and `SafeFontScalePatch` (`scaleX != 0` crash fix at high speed);
-  - **Unlock Everything** (all characters, cards, relics).
+Act 3 三大最终 Boss（**觉醒者 / 时间吞噬者 / 甜圈与八体**）均已多次稳定斩杀。完整 330 盘演进记录保存在 [`sts_bot/best_result.csv`](sts_bot/best_result.csv)。
 
 ---
 
-## 📈 Evolution Highlights (`v1` → `v27`)
+## ✨ 核心特性
 
-| Milestone | Key Upgrade | Batch Avg Floor | Victories |
+### 1. 精确物理引擎 · 回合级 DFS 战斗求解器（`sts_bot/policy.py`）
+- **回合内实时状态传递**：精准模拟回合内力量实时变化（先开 `突破极限 / 燃烧 / 观察弱点 / 活动肌肉` 再打多段攻击）、易伤（含 `纸蛙` 1.75×）、虚弱（×0.75）与 `缴械` 实时扣减敌人意图伤害、破除 `人工制品`、以及消耗整手牌终止模拟（`恶魔之焰 / 重振精神`）。
+- **遗物与被动物理机制**：精准计算 `钢笔尖`（9 层双倍留给高伤核弹）、`山铜`（0 格挡自动 +6 甲，不再花 1 费打 5 甲防御负优化）、`无惧疼痛` 消耗加甲、`火焰屏障` 多段反伤、`壁垒 / 卡尺` 跨回合存甲。
+- **全图鉴 65 个怪物类专项应对**：对照游戏源码完整覆盖 Act 1–3 全部 9 个 Boss、9 个精英与高危小怪（史莱姆老大/第一勇士/时间吞噬者 50% 控血、时间吞噬者精确 12 张牌计数器、人偶铜球集火 + 第 6 回合超能光束留防御药、守护者破甲与反伤、先杀百夫长再杀巫师、三奴隶主先杀红奴隶、尖刺怪反伤、爆炸怪 P0、蛇花弹性甲、扭曲巨团 Reactive、乐加维林睡眠先挂能力、巨首叠 Slow）。
+- **动态全图 DP 寻路 + 流派锁定 + 事件/小游戏攻略**：每层按当前幕数、血量、金币动态重算整张地图最优路线；基于 60 盘数据实测锁定最适合脚本的 **力量流 / 壁垒流**；内置分幕商店策略与全套小游戏/事件攻略（`翻翻乐 Match and Keep!` 记忆避诅咒、`心灵绽放`、`蒙面强盗`、`巢穴`、`返璞归真`、低血防事件暴毙保护）。
+
+### 2. 工业级自动化多开与调速基建
+- **`sts_bot/bot.py`**：异步 WebSocket 服务端，内置 **15 秒看门狗自动脱困**（解决 `CommunicationMod` 返回 `ready_for_command: false` 但已处于 `WAITING_ON_USER` 的假死锁）与 **全局 6 次重复防死循环熔断**。
+- **`sts_bot/run_parallel.py`**：通过软链与 `-Duser.home` 一键拉起 6 路完全隔离的独立窗口，5 秒错峰启动防 Rosetta OpenGL 竞争、锁帧 `45 FPS` 降 CPU、**跑完自动 `SIGKILL` 清理全部窗口**（杜绝 macOS 音频线程 `SIGABRT` 崩溃弹窗）。
+- **`resizable_mod/src/resizablewindow/ResizableWindowPatch.java`**：自研 `ModTheSpire` 补丁：
+  - 顶栏可点击调速按钮（左键/右键切换 **`0.5x` – `8x`**），带 `dt` 上限钳制与 `SafeFontScalePatch`（彻底修复高倍速下 `scaleX cannot be 0` 崩溃）；
+  - **全解锁（Unlock Everything）**：解锁全部角色、卡牌与遗物。
+
+---
+
+## 📈 迭代进化史（`v1` → `v27`）
+
+| 里程碑版本 | 核心升级 | 批次均层 | 通关表现 |
 |---|---|---:|---:|
-| `v1` | Initial greedy baseline | F6.0 | 0 |
-| `v9` | Turn-level DFS combo planner | F20.3 | 0 |
-| `v14` | Full-map DP router + Boss counters | F23.0 | **Victory #1** |
-| `v16` | Enemy encyclopedia + `x4` speed mod | F33.8 | **Victory #2** |
-| `v20` | Shop blacklist + `Fiend Fire` DFS fix + Curse purge | F35.4 | **2/10 (Double Victory)** |
-| `v26` | **Exact-physics combat simulator** (live Str/Weak/Pen Nib/Orichalcum/FNP/Flame Barrier) | F36.4 | **2/12 (Double Victory)** |
-| **`v27`** | **Automaton/Champ big-hit potion saving + smart Orb focus** | **F42.33 (24-run avg F40.67)** | **5/12 (41.7% peak!)** |
+| `v1` | 初始贪心基线 | F6.0 | 0 胜 |
+| `v9` | 回合级 DFS 连招规划器 | F20.3 | 0 胜 |
+| `v14` | 全图动态 DP 寻路 + Boss 针对策略 | F23.0 | **首次通关（#1）** |
+| `v16` | 怪物图鉴策略 + `4x` 调速 Mod | F33.8 | **通关 #2** |
+| `v20` | 商店黑名单制 + `恶魔之焰` DFS 修复 + 优先删诅咒 | F35.4 | **2/10（单批双冠）** |
+| `v26` | **精确物理战斗引擎**（实时力量/虚弱/钢笔尖/山铜/无惧疼痛/火焰屏障） | F36.4 | **2/12（单批双冠）** |
+| **`v27`** | **人偶/第一勇士大招留防御药 + 智能单铜球集火** | **F42.33（24 盘均层 F40.67）** | **5/12（41.7% 峰值胜率！）** |
 
 ---
 
-## 📁 Project Structure
+## 📁 目录结构
 
 ```text
 .
 ├── sts_bot/
-│   ├── policy.py           # v27 Champion Ironclad heuristic & exact-physics DFS engine
-│   ├── bot.py              # WebSocket server + Watchdog recovery + anti-loop breaker
-│   ├── run_parallel.py     # 6-way parallel isolated worker runner (auto-closes windows)
-│   ├── review.py           # Compact CSV & escalation summary tool
-│   └── best_result.csv     # Complete 330-run benchmark history
+│   ├── policy.py           # v27 冠军版：铁甲战士启发式与精确物理 DFS 引擎
+│   ├── bot.py              # WebSocket 服务端 + 看门狗脱困 + 防死循环熔断
+│   ├── run_parallel.py     # 6 路并行隔离跑批器（跑完自动关全窗）
+│   ├── review.py           # 战绩 CSV 与报警统计工具
+│   └── best_result.csv     # 完整 330 盘测试演进数据
 ├── resizable_mod/
-│   ├── src/resizablewindow/ResizableWindowPatch.java  # 0.5x-8x speed button + Unlock Everything + crash fix
+│   ├── src/resizablewindow/ResizableWindowPatch.java  # 0.5x–8x 顶栏调速 + 全解锁 + 防崩溃源码
 │   └── classes/ModTheSpire.json
 ├── docs/
-│   └── game-ai-iteration-skill.md  # Reusable Game AI iteration methodology & anti-pitfall playbook
-├── start-sts-modded.command        # macOS single-window modded launcher
-└── README.md
+│   └── game-ai-iteration-skill.md  # 可复用的通用游戏 AI 迭代方法论与避坑指南
+├── start-sts-modded.command        # macOS 单窗口 Mod 启动脚本
+├── README.md                       # 简体中文说明（默认）
+└── README_EN.md                    # English README
 ```
 
 ---
 
-## 🚀 Quick Start (macOS)
+## 🚀 快速开始（macOS）
 
-1. Install *Slay the Spire* (`/Applications/SlayTheSpire.app`) with matching **ModTheSpire**, **BaseMod**, and **CommunicationMod** (plus a WebSocket relay such as `slay-the-spire-mcp`'s `relay.cjs`).
-2. Install Python dependency:
+1. 安装《杀戮尖塔》（`/Applications/SlayTheSpire.app`）及对应版本的 **ModTheSpire**、**BaseMod**、**CommunicationMod**（配合 WebSocket 中继如 `slay-the-spire-mcp` 的 `relay.cjs`）。
+2. 安装 Python 依赖：
    ```bash
    pip3 install websockets
    ```
-3. Run a 6-worker × 2-run parallel benchmark at `8x` speed:
+3. 启动 6 窗口 × 2 盘并行基准测试（`8x` 倍速，跑完自动关全窗）：
    ```bash
    python3 -u sts_bot/run_parallel.py --workers 6 --runs 2 --width 1024 --height 576 --fps 45 --speed 8.0
    ```
-4. Summarize results:
+4. 查看战绩汇总：
    ```bash
    python3 sts_bot/review.py
    ```
 
 ---
 
-## 📄 License
+## 📄 开源协议
 
-MIT License — see [`LICENSE`](LICENSE). *Slay the Spire* game files and third-party mods are not included in this repository.
+基于 [MIT License](LICENSE) 开源。本仓库不包含任何《杀戮尖塔》游戏本体文件或第三方 Mod 二进制文件。
