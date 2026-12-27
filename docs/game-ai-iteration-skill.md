@@ -31,13 +31,14 @@ Never call an LLM on every frame or every turn. Instead, separate **fast local e
 ```
 
 ### Infrastructure Checklist (Do This on Day 1)
-1. **Isolated Parallel Workers**: Run `4–6` isolated instances (`workers/w0..w5` with symlinks for read-only binaries, isolated config/save dirs, staggered 5s launch to avoid GPU/OpenGL race conditions).
-2. **Speed Multiplier + FPS Cap**: Patch game delta-time / animation speed to `4x–8x` (clamp max `dt` and guard font/UI scale `>= 0.001f` to prevent `scaleX == 0` crashes), and cap FPS (`30–45 FPS`) so 6 parallel windows use minimal CPU.
-3. **Auto-Close Cleanly**: Always close all game windows automatically when a batch finishes. On macOS/Rosetta, mute ambience audio and use `SIGKILL` (`proc.kill()`) on teardown to avoid audio-thread `SIGABRT` CrashReporter popups.
-4. **Watchdog & Anti-Loop Breaker**:
+1. **Isolated Parallel Workers & Memory Sweet Spot**: Run `4–6` isolated instances (`workers/w0..w5` with symlinks for read-only binaries, isolated config/save dirs). Measure real `memory_pressure` & `vm.swapusage` before scaling higher (e.g., on 16 GB RAM, `6` workers is the zero-pressure sweet spot for active desktop use; `8` workers pushes swap and is AFK-only).
+2. **Serial Init Sync & Auto-Relaunch**: Wait for each worker's GL/Relay connection before launching the next window (eliminates concurrent OpenGL/Rosetta startup `SIGABRT` crashes). In the monitor loop, track `completed_runs < target_runs` (NOT just `bot.poll() is None`!) so if a game crashes and disconnects its bot, the harness automatically relaunches **both** bot (for remaining runs) and game window.
+3. **Clean Desktop (Hide Console Windows + Auto-Close)**: Hide mod-loader debug/console frames (`f.setVisible(false)`) so only clean game windows appear. Always auto-close all game windows when a batch finishes (on macOS/Rosetta, mute ambience audio and use `SIGKILL` on teardown to avoid audio-thread `SIGABRT` popups).
+4. **Speed Multiplier + FPS Cap**: Patch game delta-time / animation speed to `4x–8x` (clamp max `dt` and guard font/UI scale `>= 0.001f` to prevent `scaleX == 0` crashes), and cap FPS (`30–45 FPS`) so parallel windows use minimal CPU.
+5. **Watchdog & Anti-Loop Breaker**:
    - Add a 15s watchdog that queries state. If the game reports `WAITING_ON_USER` with actionable commands even when `ready_for_command == false`, **act on it immediately** instead of discarding it in an infinite timeout loop.
    - Add a global repeat breaker (e.g., 6 identical `(stage, screen, cmd)` repeats → force safe escape like `confirm`/`proceed`/`leave`/`skip`/`end`).
-5. **Full Batch Completion**: Never exit a worker early after 1 Victory when benchmarking `--runs N`; always complete all `N` runs so win-rate statistics stay unbiased.
+6. **Full Batch Completion**: Never exit a worker early after 1 Victory when benchmarking `--runs N`; always complete all `N` runs so win-rate statistics stay unbiased.
 
 ---
 
@@ -64,9 +65,10 @@ Before optimizing combat, **extract 100% of enemies, bosses, events, and minigam
 
 Whenever a batch loses to a specific boss, stage, or scaling check, **proactively search high-level player discussions** (Reddit, Wiki, top A20/High-Heat streamers like Baalorlord, Jorbs, Xecnar, Haelian, etc.) before writing code.
 
-### 1. Archetype Commitment (Stop Drafting "Card Soup"!)
-- **Problem**: Static per-card tier tables draft a soup of individually "good" cards that don't scale together, losing to late-game bosses.
-- **Solution**: Identify the game's top 2–3 pro-verified winning archetypes, **lock into one once you acquire a true keystone**, boost on-archetype cards (`+20..+25`), and filter off-archetype bloat (`-15..-18`).
+### 1. Sacred Archetype Backbone (流派主心骨绝对不能散！)
+- **Problem**: Static per-card tier tables draft a soup of individually "good" cards that don't scale together, losing to late-game bosses. Worse, adding boss-specific drafting bonuses later silently destroys your winning archetype!
+- **Solution**: Identify the game's top 1–2 empirically verified winning archetypes, **lock into one once you acquire a true keystone**, boost on-archetype cards (`+20..+25`), and filter off-archetype bloat (`-15..-18`).
+- **IRON LAW — Protect the Backbone**: Once your winning archetype(s) are proven (e.g., `STRENGTH` / `BLOCK` in Slay the Spire, Heavy Cannon in Brotato), treat them as an **untouchable backbone**. Every future monster/boss fix MUST be a **pure combat-execution or physics improvement on top of that backbone** — NEVER dilute the archetype with off-archetype "boss counter" drafting bonuses or weaken core energy/economy relic weights!
 - **Empirical Bot-Fit Test (CRITICAL!)**:
   - Not every top *human* archetype fits a local solver!
   - Always measure **per-archetype win rate and avg stage** across 50+ runs. Keep the archetypes your solver plays near-optimally (e.g. in Slay the Spire, 1-turn DFS dominated with **Strength** and **Barricade/Block**, while pure **Exhaust** went `0/23` to F50 because it requires 5-turn horizon planning!).
@@ -110,7 +112,10 @@ Follow this loop on every single version (`vN → vN+1`):
 4. **Immediate Rollback on Regression**:
    - If `vN+1` drops in avg stage or win rate compared to `policy_best.py`, **immediately revert to `policy_best.py`**, isolate which change caused the regression, and try a different angle.
    - Never stack 5 speculative changes on top of a regressed version!
-5. **Confirm Champions on 24+ Runs**: A single 12-run batch has high RNG variance (e.g. `5/12` vs `1/12` on the exact same code). Always validate a champion across `24+` runs to know its true mean.
+5. **Sample Size & Anti-Selection-Bias Discipline**:
+   - High-variance roguelikes have huge small-sample noise (`n=12` has ~`±23%` win-rate / `±8` floor 95% CI — **use 12 runs ONLY for crash/smoke checks, never to declare a champion!**).
+   - **Sweet spot for A/B iteration**: **`24–32` runs** (e.g., `6×4 = 24` runs, peak precision-per-minute); **Champion / README confirmation**: **`48+` runs** cumulative.
+   - **Never compare against a cherry-picked peak batch**: When deciding whether `vN+1` truly beats `vN`, run a **clean head-to-head 24 vs 24** under identical settings (ignoring old lucky streaks like `5/12`).
 
 ---
 
@@ -124,3 +129,5 @@ Follow this loop on every single version (`vN → vN+1`):
 | **Half-Baked Boss Mechanics** | Coded Slime Boss split (forgot child splits); coded Automaton Hyper Beam (forgot Stasis Orbs & Artifact); coded Champ 50% threshold with too-heavy penalty (ended turn with 3 unused energy!). | Audit **every phase/minion/buff** from game files, and verify threshold penalties never force 0-card turns. |
 | **Relic Anti-Synergy Traps** | Taking `Coffee Dripper` (no resting) because `Regal Pillow` (+15 HP on rest!) was mistakenly counted as "sustain"; clicking shop potions with `Sozu` (blocks all potions). | Explicitly guard mutually exclusive relics (`Snecko + Pyramid`, `Sozu + potions`, `Coffee Dripper` requires real combat sustain only). |
 | **Low-HP Event Suicide** | Unknown events defaulted to `choose 0`, killing low-HP runs in HP-loss events (`Forgotten Altar`, `Mysterious Sphere`, `Colosseum` inverted leave button). | Add a global low-HP guard on unknown events that avoids HP-loss/Curse text, and match explicit button text instead of assuming `enabled[-1]` is always Leave. |
+| **Diluting Core Archetype for One Boss** | Adding `+12` off-archetype drafting bonuses to counter Act 2 Bosses shattered the core archetype and plunged avg floor from F40 to F20. | Treat proven winning archetypes as a **sacred backbone**; counter specific monsters via pure combat-physics/targeting rules without touching drafting/archetype weights. |
+| **Skipping Progression Chests / Rewards** | `Cursed Key` chest-skip logic accidentally skipped Act 2 **Boss Chests** (`boss_relics: ['Cursed Key', None]`). | Always distinguish normal optional chests from mandatory progression/boss reward rooms (`room_type == "TreasureRoomBoss"`). |
