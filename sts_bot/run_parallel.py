@@ -114,10 +114,10 @@ def main():
 
     time.sleep(1.5)
 
-    for i in range(args.workers):
+    def launch_game(i: int):
         wdir = WORKERS_DIR / f"w{i}"
         game_log = log_files[i * 2 + 1]
-        gp = subprocess.Popen(
+        return subprocess.Popen(
             [
                 str(APP_RES / "jre" / "bin" / "java"),
                 f"-Duser.home={wdir}",
@@ -133,9 +133,22 @@ def main():
             stdout=game_log,
             stderr=subprocess.STDOUT,
         )
-        game_procs.append((i, gp))
-        print(f"[parallel] w{i}: game started (pid={gp.pid})", flush=True)
-        time.sleep(5.0)  # stagger Rosetta GL startup to avoid OpenGL context race
+
+    for i in range(args.workers):
+        gp = launch_game(i)
+        game_procs.append([i, gp, 0])  # [worker_idx, proc, retry_count]
+        print(f"[parallel] w{i}: game started (pid={gp.pid}), waiting for GL/Relay init...", flush=True)
+        # Wait up to 22s for this worker's LWJGL + Relay to connect before starting the next window
+        # (prevents Rosetta x86_64 OpenGL concurrent startup SIGABRT crashes!)
+        t0 = time.time()
+        while time.time() - t0 < 22.0:
+            if gp.poll() is not None:
+                print(f"[parallel] w{i}: startup crash detected (rc={gp.returncode}), will auto-retry!", flush=True)
+                break
+            if "Relay connected!" in Path(f"/tmp/sts_w{i}_bot.log").read_text(encoding="utf-8", errors="ignore"):
+                time.sleep(1.5)
+                break
+            time.sleep(1.0)
 
     print("[parallel] All workers launched! Monitoring...", flush=True)
     victory_worker = None
@@ -143,6 +156,29 @@ def main():
     try:
         while True:
             alive = sum(1 for _, _, bp in bot_procs if bp.poll() is None)
+            # Auto-monitor game processes: if a game crashed before completing its runs, relaunch bot (if needed) + game (max 2 retries)!
+            for entry in game_procs:
+                i, gp, retries = entry
+                _, port, bp = bot_procs[i]
+                bot_txt = Path(f"/tmp/sts_w{i}_bot.log").read_text(encoding="utf-8", errors="ignore")
+                done_runs = bot_txt.count("Finished: floor=")
+                if gp.poll() is not None and done_runs < args.runs and retries < 2:
+                    entry[2] += 1
+                    rem = args.runs - done_runs
+                    print(f"[parallel] w{i}: game exited early (rc={gp.returncode}, done={done_runs}/{args.runs}), auto-relaunching ({rem} runs left, retry {entry[2]}/2)...", flush=True)
+                    if bp.poll() is not None:
+                        bot_log = open(f"/tmp/sts_w{i}_bot.log", "a", encoding="utf-8")
+                        log_files.append(bot_log)
+                        bp = subprocess.Popen(
+                            [sys.executable, "-u", str(BOT_DIR / "bot.py"), "--port", str(port), "--runs", str(rem)],
+                            cwd=str(BOT_DIR),
+                            stdout=bot_log,
+                            stderr=subprocess.STDOUT,
+                        )
+                        bot_procs[i] = (i, port, bp)
+                        time.sleep(1.0)
+                    entry[1] = launch_game(i)
+                    time.sleep(3.0)
             # Check if any worker scored VICTORY
             for i, port, bp in bot_procs:
                 if i not in seen_victories:
@@ -164,7 +200,7 @@ def main():
                     bp.kill()
                 except Exception:
                     pass
-        for _, gp in game_procs:
+        for _, gp, _ in game_procs:
             if gp.poll() is None:
                 try:
                     gp.kill()

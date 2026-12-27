@@ -31,6 +31,7 @@ public class ResizableWindowPatch {
 
     public static void initialize() {
         saveBaseDurations();
+        hideModTheSpireConsole();
         String s = System.getProperty("sts.speed");
         if (s != null) {
             try {
@@ -47,6 +48,33 @@ public class ResizableWindowPatch {
                 setSpeedIndex(best);
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    private static void hideModTheSpireConsole() {
+        Runnable hideTask = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    for (java.awt.Frame f : java.awt.Frame.getFrames()) {
+                        String t = f.getTitle();
+                        if (t != null && t.startsWith("ModTheSpire")) {
+                            f.setVisible(false);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        };
+        try {
+            javax.swing.SwingUtilities.invokeLater(hideTask);
+            new java.util.Timer(true).schedule(new java.util.TimerTask() {
+                @Override
+                public void run() {
+                    javax.swing.SwingUtilities.invokeLater(hideTask);
+                }
+            }, 1500);
+        } catch (Exception ignored) {
         }
     }
 

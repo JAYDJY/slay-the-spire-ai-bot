@@ -511,7 +511,13 @@ def _plan_best_turn_move(
     thorns0 = tuple(_has_power(m, "Thorns") for _, m in alive)             # Act 3 Spiker Thorns!
     malleable0 = tuple(_has_power(m, "Malleable") for _, m in alive)       # Act 2 Snake Plant Malleable!
     reactive0 = tuple(_has_power(m, "Reactive") > 0 for _, m in alive)     # Act 3 Writhing Mass Reactive!
+    implant_intent0 = tuple(str(m.get("intent", "")) == "STRONG_DEBUFF" for _, m in alive)  # Writhing Mass Parasite curse!
+    shifting0 = tuple(_has_power(m, "Shifting") > 0 for _, m in alive)     # Act 3 Transient Shifting (-1 atk per 1 dmg dealt)!
+    spore_cloud0 = tuple(_has_power(m, "Spore Cloud") > 0 for _, m in alive)  # Fungi Beast: 2 Vulnerable on death!
+    angry0 = tuple(_has_power(m, "Angry") > 0 for _, m in alive)           # Mad Gremlin: gains Str every hit!
     has_hex = _has_power(player, "Hex") > 0                                # Act 2 Chosen Hex (Skills add Dazed)!
+    player_vuln0 = _has_power(player, "Vulnerable") > 0
+    player_artifact = _has_power(player, "Artifact")
     mode_shift0 = tuple(_has_power(m, "Mode Shift") for _, m in alive)     # The Guardian Offensive Mode break threshold!
     weak0 = tuple(_has_power(m, "Weak") for _, m in alive)
     artifact0 = tuple(_has_power(m, "Artifact") for _, m in alive)         # Donu & Deca (2), Automaton (3), Spheric Guardian (3)!
@@ -532,6 +538,16 @@ def _plan_best_turn_move(
     is_champ = any(("Champ" in str(m.get("id", "")) or "第一勇士" in str(m.get("name", ""))) for _, m in alive)
     is_giant_head = any(("GiantHead" in str(m.get("id", "")) or "巨首" in str(m.get("name", ""))) for _, m in alive)
     is_book_of_stabbing = any(("BookOfStabbing" in str(m.get("id", "")) or "刺" in str(m.get("name", ""))) for _, m in alive)
+    is_dps_race = any(
+        any(tag in str(m.get("id", "")) for tag in ("OrbWalker", "SpireGrowth", "Looter", "Mugger"))
+        for _, m in alive
+    )
+    is_darklings = any("Darkling" in str(m.get("id", "")) or "暗黑灵" in str(m.get("name", "")) for _, m in alive)
+    has_half_dead_darkling = any(
+        ("Darkling" in str(m.get("id", "")) or "暗黑灵" in str(m.get("name", "")))
+        and not m.get("is_gone") and int(m.get("current_hp", 0) or 0) <= 0
+        for m in monsters
+    )
     is_lagavulin_asleep = any(
         ("Lagavulin" in str(m.get("id", "")) or "乐加维林" in str(m.get("name", "")))
         and str(m.get("intent", "")) == "SLEEP"
@@ -616,6 +632,7 @@ def _plan_best_turn_move(
             rem_inc = sum(1 for k in range(len(m_indices)) if ehp[k] > 0 and inc0[k] > 0)
         else:
             rem_inc = 0
+            spore_triggered = any(spore_cloud0[k] and ehp[k] <= 0 for k in range(len(m_indices)))
             for k in range(len(m_indices)):
                 if ehp[k] <= 0 or inc0[k] <= 0:
                     continue
@@ -623,8 +640,14 @@ def _plan_best_turn_move(
                 if mode_shift0[k] > 0 and (ehp0[k] - ehp[k]) >= mode_shift0[k]:
                     continue
                 e_inc = max(0, inc0[k] - str_down[k] * hits0[k])
+                if shifting0[k]:
+                    # Transient Shifting: every 1 damage dealt reduces its attack THIS turn by 1!
+                    e_inc = max(0, e_inc - (ehp0[k] - max(0, ehp[k])))
                 if weak[k] > 0 and weak0[k] == 0:
                     e_inc = int(e_inc * 0.75)
+                if spore_triggered and not player_vuln0 and player_artifact == 0:
+                    # Killing a Fungi Beast triggers Spore Cloud (2 Vulnerable -> remaining attacks hit 1.5x!)
+                    e_inc = int(e_inc * 1.5)
                 rem_inc += e_inc
         dmg_taken = max(0, rem_inc - eff_block)
         if has_barricade:
@@ -635,6 +658,19 @@ def _plan_best_turn_move(
             excess_blk_bonus = 0.0
         kills = sum(1 for k in range(len(m_indices)) if ehp[k] <= 0)
         dmg_dealt = sum(ehp0[k] - max(0, ehp[k]) for k in range(len(m_indices)))
+        # Darklings (3-blob revive): equalize HP bars before killing one so all 3 die together with 0 revives!
+        darkling_adj = 0.0
+        kill_score = kills * 24.0
+        if is_darklings and len(m_indices) >= 2:
+            rem_ehps = [max(0, h) for h in ehp]
+            if all(h <= 0 for h in rem_ehps):
+                kill_score = 90.0  # Wiped all remaining Darklings simultaneously!
+            elif not has_half_dead_darkling:
+                # Penalize uneven HP spread & penalize killing 1 Darkling while another still has >22 HP!
+                spread = max(rem_ehps) - min(rem_ehps)
+                darkling_adj -= spread * 0.55
+                if kills > 0 and max(rem_ehps) > 22:
+                    kill_score = -18.0  # Don't trigger a revive cycle while others are still healthy!
         lethal_pen = -300.0 if dmg_taken >= hp else 0.0
         # Target focus bonuses for priority threats (Donu, Cultists, Daggers, Blue Slaver, BronzeOrb)
         focus_bonus = 0.0
@@ -664,11 +700,11 @@ def _plan_best_turn_move(
             elif time_warp_amt + cards_played == 12:
                 tw_adj += 14.0
         # Hyper Beam / massive attack survival mode (e.g. Bronze Automaton Turn 6!)
-        dmg_w = 1.9 if (is_hexaghost or is_giant_head or is_book_of_stabbing) else 1.45
+        dmg_w = 1.9 if (is_hexaghost or is_giant_head or is_book_of_stabbing or is_dps_race or has_half_dead_darkling) else 1.45
         # Lagavulin asleep: ONLY delay waking if we have an unplayed Power card in hand!
         sleep_pen = -14.0 if (is_lagavulin_asleep and has_power_in_hand and 0 < dmg_dealt < 16) else 0.0
         blk_w = 4.5 if max_single_inc >= 35 else 2.8
-        return bonus + excess_blk_bonus + focus_bonus + threshold_adj + tw_adj + sleep_pen + kills * 24.0 + dmg_dealt * dmg_w - dmg_taken * blk_w + lethal_pen
+        return bonus + excess_blk_bonus + focus_bonus + threshold_adj + tw_adj + sleep_pen + darkling_adj + kill_score + dmg_dealt * dmg_w - dmg_taken * blk_w + lethal_pen
 
     def dfs(
         used_mask: int,
@@ -866,9 +902,11 @@ def _plan_best_turn_move(
                 fm = first_move or (f"play {hand_idx}", f"combo aoe {cid}")
                 dfs(used_mask | (1 << ci), new_energy, new_block, new_ehp, tuple(vuln_l), new_bonus, depth + 1, fm, new_intangible, tuple(art_l), new_str, weak, str_down, False)
             elif c.get("has_target") and ctype == "ATTACK":
-                # Try attacking alive targets (limit to at most 2: lowest HP & highest incoming dmg)
+                # Try attacking alive targets (lowest HP & highest incoming dmg; plus highest HP for Darklings HP-equalizing!)
                 alive_k = [k for k in range(len(m_indices)) if ehp[k] > 0]
                 t_choices = {min(alive_k, key=lambda k: ehp[k]), max(alive_k, key=lambda k: inc0[k])}
+                if is_darklings and not has_half_dead_darkling:
+                    t_choices.add(max(alive_k, key=lambda k: ehp[k]))
                 for k in sorted(t_choices):
                     rem_hand = max(1, hand_size0 - depth)
                     dmg = _effective_dmg(c, player, vuln[k], rem_hand, new_str, vuln_mult, pen_nib)
@@ -904,9 +942,19 @@ def _plan_best_turn_move(
                         hits_n = MULTI_HIT_COUNT.get(cid, 1)
                         if hits_n >= 2:
                             b2 -= (hits_n - 1) * 5.0
-                    # Act 3 Writhing Mass Reactive: don't poke with a tiny leftover attack when its intent is already safely blocked!
-                    if reactive0[k] and ehp[k] - dmg > 0 and inc0[k] <= blk2 and dmg < 14:
-                        b2 -= 14.0
+                    # Act 3 Writhing Mass Reactive:
+                    # - If it's about to Implant Parasite curse (STRONG_DEBUFF), MUST hit it to re-roll intent!
+                    # - Otherwise, don't poke with a tiny leftover attack when its intent is already safely blocked!
+                    if reactive0[k] and ehp[k] - dmg > 0:
+                        if implant_intent0[k]:
+                            b2 += 28.0
+                        elif inc0[k] <= blk2 and dmg < 14:
+                            b2 -= 14.0
+                    # Mad Gremlin (Angry): avoid non-lethal multi-hit pokes that stack its Strength!
+                    if angry0[k] and ehp[k] - dmg > 0:
+                        hits_n = MULTI_HIT_COUNT.get(cid, 1)
+                        if hits_n >= 2:
+                            b2 -= (hits_n - 1) * 6.0
                     ehp_l = list(ehp)
                     ehp_l[k] -= dmg
                     vuln_l = list(vuln)
@@ -2060,8 +2108,10 @@ def decide(st: Dict[str, Any]) -> Tuple[str, str, Optional[str]]:
         relics = gs.get("relics", []) or []
         has_cursed_key = any(r.get("id") == "Cursed Key" for r in relics)
         has_omamori = any(r.get("id") == "Omamori" and int(r.get("counter", 0) or 0) > 0 for r in relics)
-        if has_cursed_key and not has_omamori and "proceed" in cmds:
-            return "proceed", "skip chest (Cursed Key)", None
+        # CRITICAL: Cursed Key ONLY curses non-Boss chests! NEVER skip TreasureRoomBoss (Floor 17 / 34)!
+        is_boss_chest = (gs.get("room_type") == "TreasureRoomBoss" or floor in (17, 34))
+        if has_cursed_key and not has_omamori and not is_boss_chest and "proceed" in cmds:
+            return "proceed", "skip non-boss chest (Cursed Key)", None
         if "choose" in cmds and choices:
             return "choose 0", f"CHEST -> {choices[0]}", None
         if "proceed" in cmds:
